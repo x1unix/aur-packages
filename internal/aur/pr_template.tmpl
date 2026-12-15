@@ -1,0 +1,6 @@
+Updates package versions, source checksums, and AUR metadata for new upstream releases.
+{{ if . }}
+{{ range . -}}
+- `{{ .Name }}`: `{{ .OldVersion }}` -> `{{ .NewVersion }}`
+{{ end -}}
+{{ end -}}

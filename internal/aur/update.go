@@ -2,14 +2,27 @@ package aur
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"text/template"
 )
 
-func update(ctx context.Context) error {
+//go:embed pr_template.tmpl
+var prTemplate string
+
+var prBodyTemplate = template.Must(template.New("pr_template.tmpl").Parse(prTemplate))
+
+type packageUpdate struct {
+	Name       string
+	OldVersion string
+	NewVersion string
+}
+
+func update(ctx context.Context, prBodyPath string) error {
 	entries, err := os.ReadDir("packages")
 	if err != nil {
 		return err
@@ -18,6 +31,7 @@ func update(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var updates []packageUpdate
 	var problems error
 	for _, entry := range entries {
 		if !entry.IsDir() {
@@ -28,60 +42,89 @@ func update(ctx context.Context) error {
 			problems = errors.Join(problems, fmt.Errorf("invalid package directory %q", name))
 			continue
 		}
-		if err := updatePackage(ctx, registry, name); err != nil {
+		updated, err := updatePackage(ctx, registry, name)
+		if err != nil {
 			problems = errors.Join(problems, fmt.Errorf("%s: %w", name, err))
+			continue
+		}
+		if updated != nil {
+			updates = append(updates, *updated)
 		}
 	}
-	return problems
+	if problems != nil {
+		return problems
+	}
+	if prBodyPath != "" {
+		body, err := formatPRBody(updates)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(prBodyPath, []byte(body), 0644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func updatePackage(ctx context.Context, registry registryClient, name string) error {
+func formatPRBody(updates []packageUpdate) (string, error) {
+	var body strings.Builder
+	if err := prBodyTemplate.Execute(&body, updates); err != nil {
+		return "", err
+	}
+	return body.String(), nil
+}
+
+func updatePackage(ctx context.Context, registry registryClient, name string) (*packageUpdate, error) {
 	cfg, err := readSource(name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	dir := filepath.Join("packages", name)
 	buildPath := filepath.Join(dir, "PKGBUILD")
 	original, err := os.ReadFile(buildPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	build := string(original)
 	versionFields, err := parseRecipeVersion(build)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	oldVersion := versionFields.version.value
 	upstream, err := cfg.upstream()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	version, err := upstream.latest(ctx, registry)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	newer, err := newerThan(ctx, version, oldVersion)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !newer {
 		fmt.Printf("%s: current %s, upstream %s\n", name, oldVersion, version)
-		return nil
+		return nil, nil
 	}
 
 	build = versionFields.replace(build, version)
 	newBuild, metadata, err := regenerate(ctx, dir, build, name, version)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.WriteFile(buildPath, newBuild, 0644); err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".SRCINFO"), metadata, 0644); err != nil {
-		return errors.Join(err, os.WriteFile(buildPath, original, 0644))
+		return nil, errors.Join(err, os.WriteFile(buildPath, original, 0644))
 	}
 	fmt.Printf("%s: %s -> %s-1\n", name, oldVersion, version)
-	return nil
+	return &packageUpdate{
+		Name:       name,
+		OldVersion: oldVersion,
+		NewVersion: version,
+	}, nil
 }
 
 func regenerate(ctx context.Context, dir, build, name, version string) ([]byte, []byte, error) {

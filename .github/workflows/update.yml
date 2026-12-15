@@ -44,4 +44,4 @@ jobs:
             packages/*/.SRCINFO
           commit-message: 'chore: bump upstream package versions'
           title: Bump upstream package versions
-          body: Updates package versions, source checksums, and AUR metadata for new upstream releases.
+          body-path: .aur-pr-body.md

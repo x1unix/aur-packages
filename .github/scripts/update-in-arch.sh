@@ -10,4 +10,4 @@ HOME=$(mktemp -d)
 export HOME
 chown "$owner:$group" "$HOME"
 
-exec setpriv --reuid "$owner" --regid "$group" --clear-groups ./.aur-updater update
+exec setpriv --reuid "$owner" --regid "$group" --clear-groups ./.aur-updater update --pr-body .aur-pr-body.md

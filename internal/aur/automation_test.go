@@ -87,8 +87,12 @@ package() { :; }
 	client := testRegistry(t, func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `{"tag_name":"v1.10.0"}`)
 	})
-	if err := updatePackage(t.Context(), client, "demo"); err != nil {
+	updated, err := updatePackage(t.Context(), client, "demo")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if updated == nil || updated.Name != "demo" || updated.OldVersion != "1.2.0" || updated.NewVersion != "1.10.0" {
+		t.Fatalf("updatePackage = %+v; want demo 1.2.0 -> 1.10.0", updated)
 	}
 	info, err := os.ReadFile(dir + "/.SRCINFO")
 	if err != nil {
@@ -267,5 +271,21 @@ func TestRecipeVersionRejectsDynamicAndDuplicateAssignments(t *testing.T) {
 		if _, err := parseRecipeVersion(build); err == nil {
 			t.Errorf("accepted %q", build)
 		}
+	}
+}
+
+func TestFormatPRBody(t *testing.T) {
+	const header = "Updates package versions, source checksums, and AUR metadata for new upstream releases.\n"
+	got, err := formatPRBody(nil)
+	if err != nil || got != header {
+		t.Fatalf("empty formatPRBody = %q, %v; want %q", got, err, header)
+	}
+	got, err = formatPRBody([]packageUpdate{
+		{Name: "codex-acp", OldVersion: "2.15.0", NewVersion: "2.16.0"},
+		{Name: "redis-cli", OldVersion: "8.6.2", NewVersion: "8.12.2"},
+	})
+	want := header + "\n- `codex-acp`: `2.15.0` -> `2.16.0`\n- `redis-cli`: `8.6.2` -> `8.12.2`\n"
+	if err != nil || got != want {
+		t.Fatalf("formatPRBody = %q, %v; want %q", got, err, want)
 	}
 }
