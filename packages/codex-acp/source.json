@@ -1,0 +1,6 @@
+{
+  "aur_package": "codex-acp",
+  "npm": {
+    "package": "@agentclientprotocol/codex-acp"
+  }
+}
