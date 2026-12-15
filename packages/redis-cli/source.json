@@ -1,0 +1,6 @@
+{
+  "aur_package": "redis-cli",
+  "github_release": {
+    "repository": "redis/redis"
+  }
+}
